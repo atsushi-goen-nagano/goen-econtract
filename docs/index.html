@@ -152,9 +152,13 @@
       <div id="keyReturnWrap" hidden><label class="f">鍵の返却日<span class="req">必須</span></label><input type="date" id="keyReturn"></div>
 
       <h3>料金（税込）</h3>
-      <label class="f">作業費<span class="req">必須</span></label><input type="number" id="fee" inputmode="numeric" placeholder="例：250000">
-      <label class="f">買取額（概算）<span class="req">必須</span> <small>なければ 0</small></label><input type="number" id="buy" inputmode="numeric" value="0">
-      <label class="f">合計お支払い額（自動計算）</label>
+      <button class="chip" id="btnCalcMode" style="width:100%;text-align:left">☐ 合計お支払い額から逆算する（見積書の金額を入れると、作業費を自動計算）</button>
+      <div id="feeBox" style="display:flex;flex-direction:column">
+        <div id="totalInWrap" hidden style="order:1"><label class="f">合計お支払い額 <small>（見積書の金額＝買取を引いた後）</small><span class="req">必須</span></label><input type="number" id="totalIn" inputmode="numeric" placeholder="例：220000"></div>
+        <div id="feeWrap" style="order:2"><label class="f"><span id="feeLabel">作業費</span><span class="req" id="feeReq">必須</span></label><input type="number" id="fee" inputmode="numeric" placeholder="例：250000"></div>
+        <div id="buyWrap" style="order:3"><label class="f">買取額（概算）<span class="req">必須</span> <small>なければ 0</small></label><input type="number" id="buy" inputmode="numeric" value="0"></div>
+      </div>
+      <label class="f" id="totalLabel">合計お支払い額（自動計算）</label>
       <div class="total" id="total">0 円</div>
       <div class="hint" id="totalWarn" hidden style="color:var(--red)">合計がマイナスです。金額を確認してください。</div>
 
@@ -434,6 +438,7 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
       busy(false);
       state.contract = emptyContract(r.contractNo, r.contractDate);
       state.contract.draftId = newId();
+      try{ state.contract.calcMode = localStorage.getItem('ec_calcMode') === 'total' ? 'total' : 'fee'; }catch(_){ state.contract.calcMode = 'fee'; }
       fillForm(state.contract); saveDraft(); show('form');
     }).catch(function(e){ busy(false); alert(e.message); });
   };
@@ -462,11 +467,11 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
   function clearDraft(){ clearTimeout(saveTimer); lastSaved = ''; try{ localStorage.removeItem('ec_draft'); }catch(_){} }
   function emptyContract(no, date){
     return { contractNo:no, contractDate:date, custAddress:'', custName:'', custTel:'', custEmail:'', staff: state.staffList[0] || '',
-      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', payFirstAmount:'', custSelf:false, payFirstDate:'', payFirstHow:'', payRestDate:'', payRestHow:'', searchItems:'', deliver:'' };
+      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', payFirstAmount:'', custSelf:false, totalIn:'', calcMode:'fee', payFirstDate:'', payFirstHow:'', payRestDate:'', payRestHow:'', searchItems:'', deliver:'' };
   }
 
   // ---- 入力画面 ----
-  var TEXT_FIELDS = ['contractNo','contractDate','custAddress','custName','custTel','custEmail','staff','worksOther','scope','place','dateFrom','dateTo','keyReturn','fee','buy','payDays','payFirstAmount','payFirstDate','payRestDate','searchItems'];
+  var TEXT_FIELDS = ['contractNo','contractDate','custAddress','custName','custTel','custEmail','staff','worksOther','scope','place','dateFrom','dateTo','keyReturn','fee','buy','totalIn','payDays','payFirstAmount','payFirstDate','payRestDate','searchItems'];
   function buildStatic(){
     $('staff').innerHTML = ''; $('qStaff').innerHTML = '<option value="">すべて</option>';
     state.staffList.forEach(function(n){ var o=document.createElement('option'); o.value=n; o.textContent=n; $('staff').appendChild(o); var o2=o.cloneNode(true); $('qStaff').appendChild(o2); });
@@ -492,7 +497,9 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
   });
   function fillForm(c){
     loadEstimateCases();
+    if(!c.calcMode) c.calcMode = 'fee';
     TEXT_FIELDS.forEach(function(id){ $(id).value = c[id] == null ? '' : c[id]; });
+    applyCalcMode();
     renderChips();
   }
   function readForm(){
@@ -527,7 +534,29 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
       b.onclick = function(){ state.contract[g.dataset.group] = b.dataset.v; renderChips(); saveDraft(); };
     });
   });
+  // 料金の入れ方：'fee'＝作業費と買取額から合計を出す／'total'＝合計と買取額から作業費を逆算（作業費＝合計＋買取額）
+  function applyCalcMode(){
+    var c = state.contract, rev = c.calcMode === 'total';
+    $('btnCalcMode').classList.toggle('on', rev);
+    $('btnCalcMode').textContent = (rev ? '☑' : '☐') + ' 合計お支払い額から逆算する（見積書の金額を入れると、作業費を自動計算）';
+    $('totalInWrap').hidden = !rev;
+    $('feeWrap').style.order = rev ? 3 : 2; $('buyWrap').style.order = rev ? 2 : 3;
+    $('fee').readOnly = rev; $('fee').style.background = rev ? '#f1efe9' : '';
+    $('feeLabel').textContent = rev ? '作業費（自動計算＝合計＋買取額）' : '作業費'; $('feeReq').hidden = rev;
+    $('totalLabel').textContent = rev ? '確認：作業費 − 買取額 ＝ 合計お支払い額' : '合計お支払い額（自動計算）';
+  }
+  $('btnCalcMode').onclick = function(){
+    var c = readForm(); c.calcMode = c.calcMode === 'total' ? 'fee' : 'total';
+    try{ localStorage.setItem('ec_calcMode', c.calcMode); }catch(_){}
+    if(c.calcMode === 'total' && !String(c.totalIn || '').trim() && String(c.fee).trim() !== ''){ c.totalIn = String(calcTotal(c.fee, c.buy)); $('totalIn').value = c.totalIn; } // 入力済みの作業費から合計を引き継ぐ
+    applyCalcMode(); updateTotal(); saveDraft();
+  };
   function updateTotal(){
+    if(state.contract && state.contract.calcMode === 'total'){
+      var ti = String($('totalIn').value).trim();
+      var f = ti === '' ? '' : String((Math.floor(Number(ti)) || 0) + (Math.floor(Number($('buy').value)) || 0));
+      $('fee').value = f; state.contract.fee = f;
+    }
     var t = calcTotal($('fee').value, $('buy').value);
     $('total').textContent = yen(t) + ' 円';
     $('total').classList.toggle('neg', t < 0);
@@ -535,7 +564,7 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
     var first = Number($('payFirstAmount').value) || 0;
     $('restAmount').textContent = first ? yen(t - first) + ' 円' : '—';
   }
-  TEXT_FIELDS.forEach(function(id){ $(id).addEventListener('input', function(){ readForm(); if(id==='fee'||id==='buy'||id==='payFirstAmount') updateTotal(); saveDraft(); }); $(id).addEventListener('change', function(){ readForm(); saveDraft(); }); });
+  TEXT_FIELDS.forEach(function(id){ $(id).addEventListener('input', function(){ readForm(); if(id==='fee'||id==='buy'||id==='totalIn'||id==='payFirstAmount') updateTotal(); saveDraft(); }); $(id).addEventListener('change', function(){ readForm(); saveDraft(); }); });
   $('btnPasteNo').onclick = function(){
     if(!navigator.clipboard || !navigator.clipboard.readText){ alert('この端末では自動貼り付けができません。契約番号の欄を長押しして「ペースト」してください。'); return; }
     navigator.clipboard.readText().then(function(t){
