@@ -22,7 +22,7 @@ iPadでお客様に指で署名してもらう作業契約書。署名済みPDF�
 
 ## 直すときの約束
 - `gas/Logic.gs` を直したら `cp gas/Logic.gs docs/logic.js`（画面も同じ計算を使う）
-- 画面（docs/）は `git push` で公開に反映
+- 画面（docs/）は **`python3 tools/stamp_version.py` で版番号を付けてから** `git push` で公開に反映。画面は開くたびに `docs/version.json` を見て、版が違えば自動で読み込み直す（iPad/iPhoneに古い画面が残る対策・2026-12-14）。画面のいちばん下に「版 日付-時刻」が出る
 - GASは clasp で反映（貼り付け不要）:
   ```bash
   clasp --user goen3378 push -f && clasp --user goen3378 deploy -i AKfycbxFGP1CRqhAH9dbwpJjSkbHbq2tyTECBc9Y_Q15oalNBm8Q63W_GEGFuqaiDOcPCsFW -d "説明"
