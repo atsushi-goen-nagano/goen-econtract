@@ -120,7 +120,7 @@ test('installments (2〜10回)', () => {
   assert.strictEqual(m['《チェック:支払分割》'], '☑');
   assert.strictEqual(m['《チェック:支払現金》'], '☐');
   assert.strictEqual(m['《分割回数》'], '3');
-  assert.strictEqual(m['《分割明細》'], '\n　1回目　20,000円　令和8年12月16日まで　現金\n　2回目　100,000円　令和9年1月16日まで　銀行振込（振込手数料は甲の負担）\n　3回目　100,000円　令和9年2月16日まで　銀行振込（振込手数料は甲の負担）');
+  assert.strictEqual(m['《分割明細》'], '\n　1回目　20,000円　令和8年12月16日まで　現金\n　2回目　100,000円　令和9年1月16日まで　銀行振込（振込手数料は甲の負担）\n　3回目　100,000円　令和9年2月16日まで　銀行振込（振込手数料は甲の負担）　※買取額 30,000円を差し引いた金額');
   assert.strictEqual(m['《振込期限日数》'], '—');
   const mod = (i, patch) => Object.assign({}, d, { inst: inst3.map((x, j) => j === i ? Object.assign({}, x, patch) : x) });
   assert.ok(L.validateContract(mod(1, { amount: 90000 })).some(x => x.includes('合っていません')));
@@ -136,6 +136,34 @@ test('installments (2〜10回)', () => {
   assert.strictEqual(L.buildReplaceMap(Object.assign({}, d, { inst: ten }), '2026-12-14', '10:00')['《分割回数》'], '10');
   const one = L.buildReplaceMap(base(), '2026-12-14', '10:00');
   assert.strictEqual(one['《分割回数》'], '—'); assert.strictEqual(one['《分割明細》'], '—'); assert.strictEqual(one['《チェック:支払分割》'], '☐');
+});
+test('splitInstallments: 1回目は任意、残りを均等、買取額は最終回から引く', () => {
+  // 作業費28万・買取5万・3回・1回目3万 → 残り25万を2回で12.5万ずつ、最終回は買取5万を引いて7.5万
+  assert.deepStrictEqual(L.splitInstallments(280000, 50000, 3, 30000), [30000, 125000, 75000]);
+  assert.strictEqual(L.splitInstallments(280000, 50000, 3, 30000).reduce((a, b) => a + b, 0), 230000);
+  assert.deepStrictEqual(L.splitInstallments(230000, 0, 2, 10000), [10000, 220000]);
+  assert.deepStrictEqual(L.splitInstallments(100000, 0, 3, 10000), [10000, 45000, 45000]);
+  // 割り切れるときは千円に丸めない：25万÷4＝62,500
+  assert.deepStrictEqual(L.splitInstallments(280000, 50000, 5, 30000), [30000, 62500, 62500, 62500, 12500]);
+  // 割り切れないときは千円単位に切り下げ、端数は最終回へ
+  assert.deepStrictEqual(L.splitInstallments(250000, 0, 4, 20000), [20000, 76000, 76000, 78000]);
+  // 1回目が空なら全回を均等（買取は最終回から）
+  assert.deepStrictEqual(L.splitInstallments(250000, 30000, 5, ''), [50000, 50000, 50000, 50000, 20000]);
+  for (const [fee, buy, n, first] of [[333333, 12345, 10, 7777], [50000, 0, 2, ''], [999, 0, 3, 100]]) {
+    const r = L.splitInstallments(fee, buy, n, first);
+    assert.strictEqual(r.length, n); assert.strictEqual(r.reduce((a, b) => a + b, 0), fee - buy);
+  }
+  assert.deepStrictEqual(L.splitInstallments(100000, 0, 1, 1000), []);
+});
+test('last installment line notes the 買取額 deduction only when 買取額 > 0', () => {
+  const inst = [{ amount: 30000, date: '2026-12-20', how: '現金' }, { amount: 125000, date: '2027-01-20', how: '現金' }, { amount: 75000, date: '2027-02-20', how: '現金' }];
+  const d = Object.assign(base(), { fee: 280000, buy: 50000, payMethod: '分割', inst });
+  assert.deepStrictEqual(L.validateContract(d), []);
+  const lines = L.buildReplaceMap(d, '2026-12-14', '10:00')['《分割明細》'].split('\n').filter(Boolean);
+  assert.ok(lines[2].endsWith('現金　※買取額 50,000円を差し引いた金額'));
+  assert.ok(!lines[0].includes('買取額') && !lines[1].includes('買取額'));
+  const d0 = Object.assign(base(), { fee: 230000, buy: 0, payMethod: '分割', inst });
+  assert.ok(!L.buildReplaceMap(d0, '2026-12-14', '10:00')['《分割明細》'].includes('買取額'));
 });
 test('old 2回払い data is read as 分割 2回', () => {
   const d = Object.assign(base(), { payMethod: '2回', payFirstAmount: 10000, payFirstDate: '2026-11-16', payFirstHow: '現金', payRestDate: '2026-12-10', payRestHow: '振込', payDays: '' });

@@ -101,6 +101,21 @@ function installments(d) {
   return d.inst.map(function (x) { x = x || {}; return { amount: x.amount, date: x.date, how: x.how }; });
 }
 
+// 分割の自動割り振り。1回目は任意の金額（空なら全回を均等）。
+// 残り（作業費 − 1回目）を残りの回数で均等に割る。割り切れるときはそのまま、割り切れないときは千円単位に切り下げて端数を最終回へ。買取額は最終回から引く。
+// 戻り値：各回の金額（長さ n）。合計は必ず 作業費 − 買取額 になる
+function splitInstallments(fee, buy, n, first) {
+  fee = Math.floor(Number(fee)) || 0; buy = Math.floor(Number(buy)) || 0; n = Math.floor(Number(n)) || 0;
+  if (n < 2) return [];
+  var share = function (amount, k) { var q = Math.floor(amount / k); return (amount % k === 0 || q < 1000) ? q : Math.floor(q / 1000) * 1000; };
+  var f = (first === '' || first == null) ? share(fee, n) : (Math.floor(Number(first)) || 0);
+  var q = share(fee - f, n - 1);
+  var out = [f];
+  for (var i = 1; i < n - 1; i++) out.push(q);
+  out.push(fee - f - q * (n - 2) - buy);
+  return out;
+}
+
 function isInt_(v) { return /^-?\d+$/.test(String(v).trim()); }
 
 // 入力チェック。問題がなければ []、あれば日本語のメッセージの配列
@@ -184,7 +199,8 @@ function buildReplaceMap(d, signedYmd, signedHm) {
     '《振込期限日数》': d.payMethod === '振込' ? clean(d.payDays) : '—',
     '《分割回数》': ins.length ? String(ins.length) : '—',
     '《分割明細》': ins.length ? '\n' + ins.map(function (x, i) {
-      return '　' + (i + 1) + '回目　' + yen(x.amount) + '円　' + wareki(x.date) + 'まで　' + (x.how === '振込' ? '銀行振込（振込手数料は甲の負担）' : '現金');
+      return '　' + (i + 1) + '回目　' + yen(x.amount) + '円　' + wareki(x.date) + 'まで　' + (x.how === '振込' ? '銀行振込（振込手数料は甲の負担）' : '現金') +
+        (i === ins.length - 1 && (Math.floor(Number(d.buy)) || 0) > 0 ? '　※買取額 ' + yen(d.buy) + '円を差し引いた金額' : '');
     }).join('\n') : '—',
     '《探してほしい品物》': or(d.searchItems),
     '《備考》': String(d.remarks == null ? '' : d.remarks).trim() ? clean(d.remarks).slice(0, 1000) : 'なし',
@@ -204,5 +220,5 @@ function buildReplaceMap(d, signedYmd, signedHm) {
 
 // Nodeのテストから読めるようにする（GASではこの行は何もしない）
 if (typeof module !== 'undefined') {
-  module.exports = { COMPANY_TEL: COMPANY_TEL, WORK_KEYS: WORK_KEYS, HOW_KEYS: HOW_KEYS, INST_MIN: INST_MIN, INST_MAX: INST_MAX, payKind: payKind, installments: installments, PLACEHOLDERS: PLACEHOLDERS, parseYmd: parseYmd, wareki: wareki, yen: yen, calcTotal: calcTotal, monthPrefix: monthPrefix, normalizeTemplateHtml: normalizeTemplateHtml, ONSITE_MIN_DAYS: ONSITE_MIN_DAYS, daysUntilWork: daysUntilWork, onsiteAllowed: onsiteAllowed, CASE_NO_RE: CASE_NO_RE, normalizeCaseNo: normalizeCaseNo, validateContract: validateContract, buildReplaceMap: buildReplaceMap };
+  module.exports = { COMPANY_TEL: COMPANY_TEL, WORK_KEYS: WORK_KEYS, HOW_KEYS: HOW_KEYS, INST_MIN: INST_MIN, INST_MAX: INST_MAX, payKind: payKind, installments: installments, splitInstallments: splitInstallments, PLACEHOLDERS: PLACEHOLDERS, parseYmd: parseYmd, wareki: wareki, yen: yen, calcTotal: calcTotal, monthPrefix: monthPrefix, normalizeTemplateHtml: normalizeTemplateHtml, ONSITE_MIN_DAYS: ONSITE_MIN_DAYS, daysUntilWork: daysUntilWork, onsiteAllowed: onsiteAllowed, CASE_NO_RE: CASE_NO_RE, normalizeCaseNo: normalizeCaseNo, validateContract: validateContract, buildReplaceMap: buildReplaceMap };
 }

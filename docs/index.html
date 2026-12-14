@@ -167,9 +167,10 @@
       <div id="splitWrap" hidden>
         <div class="row" style="align-items:flex-end">
           <div><label class="f">回数</label><select id="instCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></div>
-          <div><button class="btn sec" id="btnInstEqual" style="min-height:52px;font-size:16px;margin-top:0">均等に割る</button></div>
+          <div><button class="btn sec" id="btnInstEqual" style="min-height:52px;font-size:16px;margin-top:0">残りを均等に割り直す</button></div>
         </div>
         <button class="btn sec" id="btnInstMonthly" style="min-height:48px;font-size:16px">1回目の期日から、毎月同じ日で埋める</button>
+        <p class="hint">1回目の金額を入れると、残りを自動で均等に割ります。買取額は最終回から引きます。途中の回を手で直すと自動は止まり、「残りを均等に割り直す」で戻せます。</p>
         <div id="instRows"></div>
         <div class="hint" id="instSum"></div>
       </div>
@@ -307,13 +308,13 @@
 </div>
 <div class="overlay" id="overlay">処理中…</div>
 
-<script src="./logic.js?v=20261214-2130"></script>
+<script src="./logic.js?v=20261214-2159"></script>
 <script>
 // ===== 設定（初回セットアップで入れる）=====
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxFGP1CRqhAH9dbwpJjSkbHbq2tyTECBc9Y_Q15oalNBm8Q63W_GEGFuqaiDOcPCsFW/exec';          // GASのウェブアプリURL
 var OAUTH_CLIENT_ID = '1018313183986-0govtqeenqmlgcbb17sg2jrd3kfhvuhf.apps.googleusercontent.com';                // Google Cloud のクライアントID
 var MOCK = /[?&]mock=1/.test(location.search);                              // 練習モード（GASを呼ばない）
-var APP_VER = '20261214-2130';
+var APP_VER = '20261214-2159';
 // 古い画面が端末に残る対策：公開中の版（version.json）と違えば、自動で新しい画面を読み込み直す
 (function(){
   function canReload(){ var h = document.getElementById('s-home'), l = document.getElementById('s-login'); return !h || !h.hidden || (l && !l.hidden); } // 入力中・署名中は読み込み直さない
@@ -485,7 +486,7 @@ var APP_VER = '20261214-2130';
   function clearDraft(){ clearTimeout(saveTimer); lastSaved = ''; try{ localStorage.removeItem('ec_draft'); }catch(_){} }
   function emptyContract(no, date){
     return { contractNo:no, contractDate:date, custAddress:'', custName:'', custTel:'', custEmail:'', staff: state.staffList[0] || '',
-      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', inst:[], instCount:2, custSelf:false, totalIn:'', calcMode:'fee', searchItems:'', remarks:'', deliver:'' };
+      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', inst:[], instCount:2, instAuto:true, custSelf:false, totalIn:'', calcMode:'fee', searchItems:'', remarks:'', deliver:'' };
   }
 
   // ---- 入力画面 ----
@@ -518,6 +519,7 @@ var APP_VER = '20261214-2130';
     if(!c.calcMode) c.calcMode = 'fee';
     if(c.payMethod === '2回'){ c.inst = installments(c).map(function(x){ return { amount: String(x.amount), date: x.date || '', how: x.how || '' }; }); c.instCount = 2; c.payMethod = '分割'; } // 以前の「2回払い」の下書きを読み替える
     if(!Array.isArray(c.inst)) c.inst = [];
+    if(c.instAuto === undefined) c.instAuto = !c.inst.some(function(x){ return x && String(x.amount || '').trim() !== ''; }); // 以前の下書きで金額が入っているものは勝手に割り直さない
     TEXT_FIELDS.forEach(function(id){ $(id).value = c[id] == null ? '' : c[id]; });
     applyCalcMode();
     renderChips();
@@ -581,6 +583,7 @@ var APP_VER = '20261214-2130';
     $('total').textContent = yen(t) + ' 円';
     $('total').classList.toggle('neg', t < 0);
     $('totalWarn').hidden = !(t < 0);
+    autoSplit(false);
     recalcInst();
   }
   // ---- 分割払い（2〜10回）：各回の金額・期日・方法。最終回の金額は「合計 − それまでの合計」で自動 ----
@@ -590,19 +593,35 @@ var APP_VER = '20261214-2130';
     while(c.inst.length < n) c.inst.push({ amount:'', date:'', how: c.inst.length ? c.inst[c.inst.length-1].how : '' });
     c.inst.length = n;
   }
+  // 1回目（任意）以外を自動で均等に割る。force=true はボタンから（手で直した分も割り直す）
+  function autoSplit(force){
+    var c = state.contract; if(!c || c.payMethod !== '分割' || !Array.isArray(c.inst) || c.inst.length < 2) return;
+    if(force) c.instAuto = true;
+    if(!c.instAuto) return;
+    var n = c.inst.length, first = String(c.inst[0].amount == null ? '' : c.inst[0].amount).trim();
+    if(first === '' && !force){ // 1回目が空のうちは待つ（途中の回に前の値が残らないよう空に戻す）
+      for(var k = 1; k < n - 1; k++){ c.inst[k].amount = ''; var e0 = $('instRows').querySelector('input[data-inst=amount][data-i="' + k + '"]'); if(e0) e0.value = ''; }
+      return;
+    }
+    var fee = Math.floor(Number($('fee').value)) || 0; if(fee <= 0) return;
+    var a = splitInstallments(fee, $('buy').value, n, first);
+    if(first === '') c.inst[0].amount = String(a[0]);
+    for(var i = 1; i < n - 1; i++) c.inst[i].amount = String(a[i]);
+    for(var j = 0; j < n - 1; j++){ var el = $('instRows').querySelector('input[data-inst=amount][data-i="' + j + '"]'); if(el && document.activeElement !== el) el.value = c.inst[j].amount; }
+  }
   function renderInst(){
-    ensureInst(); var c = state.contract, n = c.inst.length, h = '';
+    ensureInst(); autoSplit(false); var c = state.contract, n = c.inst.length, h = '';
     $('instCount').value = String(n);
     c.inst.forEach(function(x, i){
       var last = i === n - 1;
-      h += '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px"><b>' + (i+1) + '回目' + (last ? '（残り・自動計算）' : '') + '</b>' +
-        '<div class="row" style="margin-top:6px"><input type="number" inputmode="numeric" placeholder="金額（円）" data-inst="amount" data-i="' + i + '" value="' + escapeHtml(x.amount == null ? '' : x.amount) + '"' + (last ? ' readonly style="background:#f1efe9"' : '') + '>' +
-        '<input type="date" data-inst="date" data-i="' + i + '" value="' + escapeHtml(x.date || '') + '"></div>' +
+      h += '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px"><b>' + (i+1) + '回目' + (last ? '（残り・自動計算。買取額はここから引きます）' : i === 0 ? '（自由な金額）' : '') + '</b>' +
+        '<div class="row" style="margin-top:6px;flex-wrap:wrap"><input type="number" inputmode="numeric" placeholder="金額（円）" data-inst="amount" data-i="' + i + '" value="' + escapeHtml(x.amount == null ? '' : x.amount) + '" style="flex:1 1 150px;min-width:150px' + (last ? ';background:#f1efe9" readonly' : '"') + '>' +
+        '<input type="date" data-inst="date" data-i="' + i + '" value="' + escapeHtml(x.date || '') + '" style="flex:1 1 150px;min-width:150px"></div>' +
         '<div class="chips" style="margin-top:8px">' + HOW_KEYS.map(function(k){ return '<button class="chip' + (x.how === k ? ' on' : '') + '" data-inst="how" data-i="' + i + '" data-v="' + k + '" style="min-height:44px;font-size:16px">' + (k === '振込' ? '銀行振込' : k) + '</button>'; }).join('') + '</div></div>';
     });
     $('instRows').innerHTML = h;
     $('instRows').querySelectorAll('input[data-inst]').forEach(function(el){
-      el.addEventListener('input', function(){ state.contract.inst[Number(el.dataset.i)][el.dataset.inst] = el.value; if(el.dataset.inst === 'amount') recalcInst(); saveDraft(); });
+      el.addEventListener('input', function(){ var i = Number(el.dataset.i); state.contract.inst[i][el.dataset.inst] = el.value; if(el.dataset.inst === 'amount'){ if(i === 0) autoSplit(false); else state.contract.instAuto = false; recalcInst(); } saveDraft(); });
     });
     $('instRows').querySelectorAll('button[data-inst=how]').forEach(function(b){
       b.onclick = function(){ state.contract.inst[Number(b.dataset.i)].how = b.dataset.v; $('instRows').querySelectorAll('button[data-inst=how][data-i="' + b.dataset.i + '"]').forEach(function(o){ o.classList.toggle('on', o === b); }); saveDraft(); };
@@ -616,15 +635,14 @@ var APP_VER = '20261214-2130';
     var last = t - sum; c.inst[n-1].amount = String(last);
     var el = $('instRows').querySelector('input[data-inst=amount][data-i="' + (n-1) + '"]'); if(el) el.value = last;
     $('instSum').style.color = last > 0 ? '' : 'var(--red)';
-    $('instSum').textContent = last > 0 ? '合計お支払い額 ' + yen(t) + ' 円を ' + n + ' 回に分けています（最終回 ' + yen(last) + ' 円）。' : '最終回が ' + yen(last) + ' 円になっています。各回の金額を見直してください。';
+    var buy = Math.floor(Number($('buy').value)) || 0;
+    $('instSum').textContent = last > 0 ? '合計お支払い額 ' + yen(t) + ' 円を ' + n + ' 回に分けています。最終回 ' + (buy > 0 ? yen(last + buy) + ' 円 − 買取額 ' + yen(buy) + ' 円 ＝ ' : '') + yen(last) + ' 円' + (c.instAuto ? '' : '（手で調整中）') + '。' : '最終回が ' + yen(last) + ' 円になっています。各回の金額を見直してください。';
   }
   $('instCount').addEventListener('change', function(){ state.contract.instCount = Number($('instCount').value); renderInst(); saveDraft(); });
   $('btnInstEqual').onclick = function(){
-    var c = state.contract; ensureInst(); var n = c.inst.length, t = calcTotal($('fee').value, $('buy').value);
-    if(t <= 0){ alert('先に料金（合計お支払い額）を入れてください'); return; }
-    var q = Math.floor(t / n); if(q >= 1000) q = Math.floor(q / 1000) * 1000; // 千円単位にそろえ、端数は最終回へ
-    for(var i = 0; i < n - 1; i++) c.inst[i].amount = String(q);
-    renderInst(); saveDraft();
+    ensureInst();
+    if((Math.floor(Number($('fee').value)) || 0) <= 0){ alert('先に料金（作業費または合計お支払い額）を入れてください'); return; }
+    autoSplit(true); renderInst(); saveDraft();
   };
   $('btnInstMonthly').onclick = function(){
     var c = state.contract; ensureInst(); var p = parseYmd(c.inst[0].date);
