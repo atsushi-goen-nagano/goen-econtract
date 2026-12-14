@@ -111,29 +111,41 @@ test('replace map', () => {
   L.PLACEHOLDERS.forEach(k => assert.ok(k in m, 'missing ' + k));
   Object.keys(m).forEach(k => assert.ok(L.PLACEHOLDERS.includes(k), 'extra ' + k));
 });
-test('split payment', () => {
-  const d = Object.assign(base(), { payMethod: '2回', payFirstAmount: 10000, payFirstDate: '2026-11-16', payFirstHow: '現金', payRestDate: '2026-12-10', payRestHow: '現金', payDays: '' });
+test('installments (2〜10回)', () => {
+  // base(): fee 250000 - buy 30000 = 220000
+  const inst3 = [{ amount: 20000, date: '2026-12-16', how: '現金' }, { amount: 100000, date: '2027-01-16', how: '振込' }, { amount: 100000, date: '2027-02-16', how: '振込' }];
+  const d = Object.assign(base(), { payMethod: '分割', inst: inst3, payDays: '' });
+  assert.deepStrictEqual(L.validateContract(d), []);
+  const m = L.buildReplaceMap(d, '2026-12-14', '10:00');
+  assert.strictEqual(m['《チェック:支払分割》'], '☑');
+  assert.strictEqual(m['《チェック:支払現金》'], '☐');
+  assert.strictEqual(m['《分割回数》'], '3');
+  assert.strictEqual(m['《分割明細》'], '\n　1回目　20,000円　令和8年12月16日まで　現金\n　2回目　100,000円　令和9年1月16日まで　銀行振込（振込手数料は甲の負担）\n　3回目　100,000円　令和9年2月16日まで　銀行振込（振込手数料は甲の負担）');
+  assert.strictEqual(m['《振込期限日数》'], '—');
+  const mod = (i, patch) => Object.assign({}, d, { inst: inst3.map((x, j) => j === i ? Object.assign({}, x, patch) : x) });
+  assert.ok(L.validateContract(mod(1, { amount: 90000 })).some(x => x.includes('合っていません')));
+  assert.ok(L.validateContract(mod(0, { amount: '' })).some(x => x.includes('1回目の金額')));
+  assert.ok(L.validateContract(mod(2, { date: '' })).some(x => x.includes('3回目の期日を入力')));
+  assert.ok(L.validateContract(mod(2, { date: '2027-01-16' })).some(x => x.includes('3回目の期日は前の回より後')));
+  assert.ok(L.validateContract(mod(1, { how: '' })).some(x => x.includes('2回目のお支払い方法')));
+  assert.ok(L.validateContract(Object.assign({}, d, { inst: inst3.slice(0, 1) })).some(x => x.includes('2〜10回')));
+  const eleven = Array.from({ length: 11 }, (_, i) => ({ amount: 20000, date: '2027-' + String(i + 1).padStart(2, '0') + '-10', how: '現金' }));
+  assert.ok(L.validateContract(Object.assign({}, d, { inst: eleven })).some(x => x.includes('2〜10回')));
+  const ten = Array.from({ length: 10 }, (_, i) => ({ amount: 22000, date: '2027-' + String(i + 1).padStart(2, '0') + '-10', how: '現金' }));
+  assert.deepStrictEqual(L.validateContract(Object.assign({}, d, { inst: ten })), []);
+  assert.strictEqual(L.buildReplaceMap(Object.assign({}, d, { inst: ten }), '2026-12-14', '10:00')['《分割回数》'], '10');
+  const one = L.buildReplaceMap(base(), '2026-12-14', '10:00');
+  assert.strictEqual(one['《分割回数》'], '—'); assert.strictEqual(one['《分割明細》'], '—'); assert.strictEqual(one['《チェック:支払分割》'], '☐');
+});
+test('old 2回払い data is read as 分割 2回', () => {
+  const d = Object.assign(base(), { payMethod: '2回', payFirstAmount: 10000, payFirstDate: '2026-11-16', payFirstHow: '現金', payRestDate: '2026-12-10', payRestHow: '振込', payDays: '' });
   assert.deepStrictEqual(L.validateContract(d), []);
   const m = L.buildReplaceMap(d, '2026-11-14', '10:00');
-  assert.strictEqual(m['《チェック:支払2回》'], '☑');
-  assert.strictEqual(m['《チェック:支払現金》'], '☐');
-  assert.strictEqual(m['《分割1回目金額》'], '10,000');
-  assert.strictEqual(m['《分割1回目日》'], '令和8年11月16日');
-  assert.strictEqual(m['《分割1回目方法》'], '現金');
-  assert.strictEqual(m['《分割残金》'], '210,000');
-  assert.strictEqual(m['《分割残金日》'], '令和8年12月10日');
-  assert.strictEqual(m['《分割残金方法》'], '現金');
-  assert.strictEqual(m['《振込期限日数》'], '—');
-  const v = Object.assign({}, d, { payRestHow: '振込' });
-  assert.strictEqual(L.buildReplaceMap(v, '2026-11-14', '10:00')['《分割残金方法》'], '銀行振込（振込手数料は甲の負担）');
-  assert.deepStrictEqual(L.validateContract(v), []);
-  assert.ok(L.validateContract(Object.assign({}, d, { payRestDate: '' })).some(x => x.includes('残金のお支払い期日')));
+  assert.strictEqual(m['《チェック:支払分割》'], '☑');
+  assert.strictEqual(m['《分割回数》'], '2');
+  assert.ok(m['《分割明細》'].includes('1回目　10,000円　令和8年11月16日まで　現金') && m['《分割明細》'].includes('2回目　210,000円　令和8年12月10日まで　銀行振込'));
+  L.PLACEHOLDERS.forEach(k => assert.ok(k in m, 'missing ' + k));
   assert.ok(L.validateContract(Object.assign({}, d, { payRestDate: '2026-11-16' })).some(x => x.includes('後の日')));
-  assert.ok(L.validateContract(Object.assign({}, d, { payFirstAmount: 220000 })).some(x => x.includes('少なく')));
-  assert.ok(L.validateContract(Object.assign({}, d, { payFirstDate: '' })).some(x => x.includes('期日')));
-  assert.ok(L.validateContract(Object.assign({}, d, { payFirstHow: '' })).some(x => x.includes('1回目のお支払い方法')));
-  const one = L.buildReplaceMap(base(), '2026-11-14', '10:00');
-  assert.strictEqual(one['《分割残金》'], '—');
 });
 test('replace map sanitizes', () => {
   const d = base(); d.scope = 'a$b'; d.keyKeep = 'なし'; d.keyReturn = '2026-11-07'; d.payMethod = '現金';

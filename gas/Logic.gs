@@ -9,7 +9,8 @@ var COMPANY_TEL = '0800-123-4150';
 var ONSITE_MIN_DAYS = 8;
 
 var WORK_KEYS = ['遺品整理', '家財整理', '特殊清掃', '消臭・除菌', '空き家片付け', 'ゴミ屋敷清掃', 'その他'];
-var PAY_KEYS = { '現金': '支払現金', '振込': '支払振込', '2回': '支払2回' };
+var PAY_KEYS = { '現金': '支払現金', '振込': '支払振込', '分割': '支払分割' };
+var INST_MIN = 2, INST_MAX = 10; // 分割払いの回数
 var HOW_KEYS = ['現金', '振込'];
 var DELIVER_KEYS = { 'LINE': '受取LINE', 'メール': '受取メール', '紙': '受取紙' };
 
@@ -19,10 +20,10 @@ var PLACEHOLDERS = [
   '《甲住所》', '《甲氏名》', '《甲電話》', '《甲メール》', '《乙電話》', '《乙担当者》',
   '《その他内容》', '《作業範囲》', '《作業場所》', '《作業開始日》', '《作業終了日》', '《鍵返却日》',
   '《作業費》', '《買取額》', '《合計》', '《振込期限日数》',
-  '《分割1回目金額》', '《分割1回目日》', '《分割1回目方法》', '《分割残金》', '《分割残金日》', '《分割残金方法》', '《探してほしい品物》', '《承諾メール》',
+  '《分割回数》', '《分割明細》', '《探してほしい品物》', '《承諾メール》',
   '《甲署名日》', '《乙署名日》',
   '《チェック:立会あり》', '《チェック:立会なし》', '《チェック:鍵あり》', '《チェック:鍵なし》',
-  '《チェック:支払現金》', '《チェック:支払振込》', '《チェック:支払2回》',
+  '《チェック:支払現金》', '《チェック:支払振込》', '《チェック:支払分割》',
   '《チェック:受取LINE》', '《チェック:受取メール》', '《チェック:受取紙》'
 ].concat(WORK_KEYS.map(function (k) { return '《チェック:' + k + '》'; }));
 
@@ -87,6 +88,19 @@ function normalizeTemplateHtml(html) {
   return html.replace(/《((?:<[^>]*>|[^《》<])*)》/g, function (m, inner) { return '《' + inner.replace(/<[^>]*>/g, '').replace(/\s+/g, '') + '》'; });
 }
 
+// お支払い方法の種類。以前の「2回払い」のデータは分割払い（2回）として扱う
+function payKind(d) { return d && d.payMethod === '2回' ? '分割' : (d ? d.payMethod : ''); }
+// 分割払いの各回 [{amount, date, how}]（分割でなければ []）。以前の「2回払い」の項目も読み替える
+function installments(d) {
+  if (!d) return [];
+  if (d.payMethod === '2回') {
+    var first = Math.floor(Number(d.payFirstAmount)) || 0;
+    return [{ amount: first, date: d.payFirstDate, how: d.payFirstHow }, { amount: calcTotal(d.fee, d.buy) - first, date: d.payRestDate, how: d.payRestHow }];
+  }
+  if (d.payMethod !== '分割' || !Array.isArray(d.inst)) return [];
+  return d.inst.map(function (x) { x = x || {}; return { amount: x.amount, date: x.date, how: x.how }; });
+}
+
 function isInt_(v) { return /^-?\d+$/.test(String(v).trim()); }
 
 // 入力チェック。問題がなければ []、あれば日本語のメッセージの配列
@@ -119,18 +133,21 @@ function validateContract(d, opts) {
   if (d.keyKeep === 'あり' && !parseYmd(d.keyReturn)) e.push('鍵の返却日を入力してください');
   if (!isInt_(d.fee) || Number(d.fee) < 0) e.push('作業費を数字で入力してください');
   if (!isInt_(d.buy) || Number(d.buy) < 0) e.push('買取額を数字で入力してください（なければ0）');
-  if (!PAY_KEYS[d.payMethod]) e.push('お支払い方法を選んでください');
-  if (d.payMethod === '振込' && !(isInt_(d.payDays) && Number(d.payDays) > 0)) e.push('振込の期限（日数）を入力してください');
-  if (d.payMethod === '2回') {
-    var total = calcTotal(d.fee, d.buy), first = isInt_(d.payFirstAmount) ? Number(d.payFirstAmount) : -1;
-    if (first <= 0) e.push('2回払いの1回目の金額を数字で入力してください');
-    else if (first >= total) e.push('1回目の金額は合計お支払い額より少なくしてください');
-    if (!parseYmd(d.payFirstDate)) e.push('1回目のお支払い期日を入力してください');
-    if (!parseYmd(d.payRestDate)) e.push('残金のお支払い期日を入力してください');
-    var f1 = parseYmd(d.payFirstDate), f2 = parseYmd(d.payRestDate);
-    if (f1 && f2 && (f2.y * 10000 + f2.m * 100 + f2.d) <= (f1.y * 10000 + f1.m * 100 + f1.d)) e.push('残金の期日は1回目より後の日にしてください');
-    if (HOW_KEYS.indexOf(d.payFirstHow) < 0) e.push('1回目のお支払い方法（現金／振込）を選んでください');
-    if (HOW_KEYS.indexOf(d.payRestHow) < 0) e.push('残金のお支払い方法（現金／振込）を選んでください');
+  var pm = payKind(d);
+  if (!PAY_KEYS[pm]) e.push('お支払い方法を選んでください');
+  if (pm === '振込' && !(isInt_(d.payDays) && Number(d.payDays) > 0)) e.push('振込の期限（日数）を入力してください');
+  if (pm === '分割') {
+    var ins = installments(d), total = calcTotal(d.fee, d.buy), sum = 0, prev = 0, amountsOk = true;
+    if (ins.length < INST_MIN || ins.length > INST_MAX) e.push('分割払いの回数は' + INST_MIN + '〜' + INST_MAX + '回で選んでください');
+    ins.forEach(function (x, i) {
+      var n = (i + 1) + '回目';
+      if (!isInt_(x.amount) || Number(x.amount) <= 0) { e.push(n + 'の金額を数字で入力してください'); amountsOk = false; } else sum += Number(x.amount);
+      var p = parseYmd(x.date);
+      if (!p) e.push(n + 'の期日を入力してください');
+      else { var v = p.y * 10000 + p.m * 100 + p.d; if (prev && v <= prev) e.push(n + 'の期日は前の回より後の日にしてください'); prev = v; }
+      if (HOW_KEYS.indexOf(x.how) < 0) e.push(n + 'のお支払い方法（現金／振込）を選んでください');
+    });
+    if (amountsOk && ins.length && sum !== total) e.push('各回の金額の合計（' + yen(sum) + '円）が、合計お支払い額（' + yen(total) + '円）と合っていません');
   }
   if (opts.skipDeliver) return e;
   if (!DELIVER_KEYS[d.deliver]) e.push('控えの受け取り方法を選んでください');
@@ -145,6 +162,7 @@ function buildReplaceMap(d, signedYmd, signedHm) {
   var works = Array.isArray(d.works) ? d.works : [];
   var check = function (on) { return on ? '☑' : '☐'; };
   var signed = wareki(signedYmd) + ' ' + clean(signedHm);
+  var ins = installments(d);
   var m = {
     '《契約番号》': normalizeCaseNo(d.contractNo),
     '《契約日》': wareki(d.contractDate),
@@ -164,12 +182,10 @@ function buildReplaceMap(d, signedYmd, signedHm) {
     '《買取額》': yen(d.buy),
     '《合計》': yen(calcTotal(d.fee, d.buy)),
     '《振込期限日数》': d.payMethod === '振込' ? clean(d.payDays) : '—',
-    '《分割1回目金額》': d.payMethod === '2回' ? yen(d.payFirstAmount) : '—',
-    '《分割1回目日》': d.payMethod === '2回' ? wareki(d.payFirstDate) : '—',
-    '《分割1回目方法》': d.payMethod === '2回' ? (d.payFirstHow === '振込' ? '銀行振込（振込手数料は甲の負担）' : '現金') : '—',
-    '《分割残金》': d.payMethod === '2回' ? yen(calcTotal(d.fee, d.buy) - (Number(d.payFirstAmount) || 0)) : '—',
-    '《分割残金日》': d.payMethod === '2回' ? wareki(d.payRestDate) : '—',
-    '《分割残金方法》': d.payMethod === '2回' ? (d.payRestHow === '振込' ? '銀行振込（振込手数料は甲の負担）' : '現金') : '—',
+    '《分割回数》': ins.length ? String(ins.length) : '—',
+    '《分割明細》': ins.length ? '\n' + ins.map(function (x, i) {
+      return '　' + (i + 1) + '回目　' + yen(x.amount) + '円　' + wareki(x.date) + 'まで　' + (x.how === '振込' ? '銀行振込（振込手数料は甲の負担）' : '現金');
+    }).join('\n') : '—',
     '《探してほしい品物》': or(d.searchItems),
     '《承諾メール》': d.deliver === 'メール' ? clean(d.custEmail) : '—',
     '《甲署名日》': signed,
@@ -179,7 +195,7 @@ function buildReplaceMap(d, signedYmd, signedHm) {
     '《チェック:鍵あり》': check(d.keyKeep === 'あり'),
     '《チェック:鍵なし》': check(d.keyKeep === 'なし')
   };
-  Object.keys(PAY_KEYS).forEach(function (k) { m['《チェック:' + PAY_KEYS[k] + '》'] = check(d.payMethod === k); });
+  Object.keys(PAY_KEYS).forEach(function (k) { m['《チェック:' + PAY_KEYS[k] + '》'] = check(payKind(d) === k); });
   Object.keys(DELIVER_KEYS).forEach(function (k) { m['《チェック:' + DELIVER_KEYS[k] + '》'] = check(d.deliver === k); });
   WORK_KEYS.forEach(function (k) { m['《チェック:' + k + '》'] = check(works.indexOf(k) >= 0); });
   return m;
@@ -187,5 +203,5 @@ function buildReplaceMap(d, signedYmd, signedHm) {
 
 // Nodeのテストから読めるようにする（GASではこの行は何もしない）
 if (typeof module !== 'undefined') {
-  module.exports = { COMPANY_TEL: COMPANY_TEL, WORK_KEYS: WORK_KEYS, HOW_KEYS: HOW_KEYS, PLACEHOLDERS: PLACEHOLDERS, parseYmd: parseYmd, wareki: wareki, yen: yen, calcTotal: calcTotal, monthPrefix: monthPrefix, normalizeTemplateHtml: normalizeTemplateHtml, ONSITE_MIN_DAYS: ONSITE_MIN_DAYS, daysUntilWork: daysUntilWork, onsiteAllowed: onsiteAllowed, CASE_NO_RE: CASE_NO_RE, normalizeCaseNo: normalizeCaseNo, validateContract: validateContract, buildReplaceMap: buildReplaceMap };
+  module.exports = { COMPANY_TEL: COMPANY_TEL, WORK_KEYS: WORK_KEYS, HOW_KEYS: HOW_KEYS, INST_MIN: INST_MIN, INST_MAX: INST_MAX, payKind: payKind, installments: installments, PLACEHOLDERS: PLACEHOLDERS, parseYmd: parseYmd, wareki: wareki, yen: yen, calcTotal: calcTotal, monthPrefix: monthPrefix, normalizeTemplateHtml: normalizeTemplateHtml, ONSITE_MIN_DAYS: ONSITE_MIN_DAYS, daysUntilWork: daysUntilWork, onsiteAllowed: onsiteAllowed, CASE_NO_RE: CASE_NO_RE, normalizeCaseNo: normalizeCaseNo, validateContract: validateContract, buildReplaceMap: buildReplaceMap };
 }

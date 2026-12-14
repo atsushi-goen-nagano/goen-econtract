@@ -163,17 +163,15 @@
       <div class="hint" id="totalWarn" hidden style="color:var(--red)">合計がマイナスです。金額を確認してください。</div>
 
       <label class="f">お支払い方法<span class="req">必須</span></label>
-      <div class="chips" data-group="payMethod"><button class="chip" data-v="現金">現金</button><button class="chip" data-v="振込">銀行振込</button><button class="chip" data-v="2回">2回払い（1回目＋残金）</button></div>
+      <div class="chips" data-group="payMethod"><button class="chip" data-v="現金">現金</button><button class="chip" data-v="振込">銀行振込</button><button class="chip" data-v="分割">分割払い（2〜10回）</button></div>
       <div id="splitWrap" hidden>
-        <div class="row">
-          <div><label class="f">1回目の金額（円）<span class="req">必須</span></label><input type="number" id="payFirstAmount" inputmode="numeric" placeholder="例：10000"></div>
-          <div><label class="f">1回目の期日<span class="req">必須</span></label><input type="date" id="payFirstDate"></div>
+        <div class="row" style="align-items:flex-end">
+          <div><label class="f">回数</label><select id="instCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></div>
+          <div><button class="btn sec" id="btnInstEqual" style="min-height:52px;font-size:16px;margin-top:0">均等に割る</button></div>
         </div>
-        <label class="f">1回目の方法<span class="req">必須</span></label>
-        <div class="chips" data-group="payFirstHow"><button class="chip" data-v="現金">現金</button><button class="chip" data-v="振込">銀行振込</button></div>
-        <label class="f">残金 <span id="restAmount" class="pill">—</span> の期日 <small>（お客様が決めた日。例：ボーナス日）</small><span class="req">必須</span></label><input type="date" id="payRestDate">
-        <label class="f">残金の方法<span class="req">必須</span></label>
-        <div class="chips" data-group="payRestHow"><button class="chip" data-v="現金">現金</button><button class="chip" data-v="振込">銀行振込</button></div>
+        <button class="btn sec" id="btnInstMonthly" style="min-height:48px;font-size:16px">1回目の期日から、毎月同じ日で埋める</button>
+        <div id="instRows"></div>
+        <div class="hint" id="instSum"></div>
       </div>
       <div id="payDaysWrap" hidden><label class="f">振込の期限（作業完了日から何日以内）<span class="req">必須</span></label><input type="number" id="payDays" inputmode="numeric" value="7"></div>
 
@@ -306,7 +304,7 @@
 </div>
 <div class="overlay" id="overlay">処理中…</div>
 
-<script src="./logic.js?v=20261121a"></script>
+<script src="./logic.js?v=20261214a"></script>
 <script>
 // ===== 設定（初回セットアップで入れる）=====
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxFGP1CRqhAH9dbwpJjSkbHbq2tyTECBc9Y_Q15oalNBm8Q63W_GEGFuqaiDOcPCsFW/exec';          // GASのウェブアプリURL
@@ -467,11 +465,11 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
   function clearDraft(){ clearTimeout(saveTimer); lastSaved = ''; try{ localStorage.removeItem('ec_draft'); }catch(_){} }
   function emptyContract(no, date){
     return { contractNo:no, contractDate:date, custAddress:'', custName:'', custTel:'', custEmail:'', staff: state.staffList[0] || '',
-      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', payFirstAmount:'', custSelf:false, totalIn:'', calcMode:'fee', payFirstDate:'', payFirstHow:'', payRestDate:'', payRestHow:'', searchItems:'', deliver:'' };
+      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', inst:[], instCount:2, custSelf:false, totalIn:'', calcMode:'fee', searchItems:'', deliver:'' };
   }
 
   // ---- 入力画面 ----
-  var TEXT_FIELDS = ['contractNo','contractDate','custAddress','custName','custTel','custEmail','staff','worksOther','scope','place','dateFrom','dateTo','keyReturn','fee','buy','totalIn','payDays','payFirstAmount','payFirstDate','payRestDate','searchItems'];
+  var TEXT_FIELDS = ['contractNo','contractDate','custAddress','custName','custTel','custEmail','staff','worksOther','scope','place','dateFrom','dateTo','keyReturn','fee','buy','totalIn','payDays','searchItems'];
   function buildStatic(){
     $('staff').innerHTML = ''; $('qStaff').innerHTML = '<option value="">すべて</option>';
     state.staffList.forEach(function(n){ var o=document.createElement('option'); o.value=n; o.textContent=n; $('staff').appendChild(o); var o2=o.cloneNode(true); $('qStaff').appendChild(o2); });
@@ -498,6 +496,8 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
   function fillForm(c){
     loadEstimateCases();
     if(!c.calcMode) c.calcMode = 'fee';
+    if(c.payMethod === '2回'){ c.inst = installments(c).map(function(x){ return { amount: String(x.amount), date: x.date || '', how: x.how || '' }; }); c.instCount = 2; c.payMethod = '分割'; } // 以前の「2回払い」の下書きを読み替える
+    if(!Array.isArray(c.inst)) c.inst = [];
     TEXT_FIELDS.forEach(function(id){ $(id).value = c[id] == null ? '' : c[id]; });
     applyCalcMode();
     renderChips();
@@ -524,7 +524,7 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
       Array.prototype.forEach.call(g.children, function(b){ b.classList.toggle('on', c[key] === b.dataset.v); });
     });
     $('keyReturnWrap').hidden = c.keyKeep !== 'あり';
-    $('splitWrap').hidden = c.payMethod !== '2回';
+    $('splitWrap').hidden = c.payMethod !== '分割'; if(c.payMethod === '分割') renderInst();
     $('payDaysWrap').hidden = c.payMethod !== '振込';
     $('deliverEmailWrap').hidden = c.deliver !== 'メール';
     updateTotal();
@@ -561,10 +561,61 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
     $('total').textContent = yen(t) + ' 円';
     $('total').classList.toggle('neg', t < 0);
     $('totalWarn').hidden = !(t < 0);
-    var first = Number($('payFirstAmount').value) || 0;
-    $('restAmount').textContent = first ? yen(t - first) + ' 円' : '—';
+    recalcInst();
   }
-  TEXT_FIELDS.forEach(function(id){ $(id).addEventListener('input', function(){ readForm(); if(id==='fee'||id==='buy'||id==='totalIn'||id==='payFirstAmount') updateTotal(); saveDraft(); }); $(id).addEventListener('change', function(){ readForm(); saveDraft(); }); });
+  // ---- 分割払い（2〜10回）：各回の金額・期日・方法。最終回の金額は「合計 − それまでの合計」で自動 ----
+  function ensureInst(){
+    var c = state.contract; if(!Array.isArray(c.inst)) c.inst = [];
+    var n = Math.min(INST_MAX, Math.max(INST_MIN, Number(c.instCount) || c.inst.length || INST_MIN)); c.instCount = n;
+    while(c.inst.length < n) c.inst.push({ amount:'', date:'', how: c.inst.length ? c.inst[c.inst.length-1].how : '' });
+    c.inst.length = n;
+  }
+  function renderInst(){
+    ensureInst(); var c = state.contract, n = c.inst.length, h = '';
+    $('instCount').value = String(n);
+    c.inst.forEach(function(x, i){
+      var last = i === n - 1;
+      h += '<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px"><b>' + (i+1) + '回目' + (last ? '（残り・自動計算）' : '') + '</b>' +
+        '<div class="row" style="margin-top:6px"><input type="number" inputmode="numeric" placeholder="金額（円）" data-inst="amount" data-i="' + i + '" value="' + escapeHtml(x.amount == null ? '' : x.amount) + '"' + (last ? ' readonly style="background:#f1efe9"' : '') + '>' +
+        '<input type="date" data-inst="date" data-i="' + i + '" value="' + escapeHtml(x.date || '') + '"></div>' +
+        '<div class="chips" style="margin-top:8px">' + HOW_KEYS.map(function(k){ return '<button class="chip' + (x.how === k ? ' on' : '') + '" data-inst="how" data-i="' + i + '" data-v="' + k + '" style="min-height:44px;font-size:16px">' + (k === '振込' ? '銀行振込' : k) + '</button>'; }).join('') + '</div></div>';
+    });
+    $('instRows').innerHTML = h;
+    $('instRows').querySelectorAll('input[data-inst]').forEach(function(el){
+      el.addEventListener('input', function(){ state.contract.inst[Number(el.dataset.i)][el.dataset.inst] = el.value; if(el.dataset.inst === 'amount') recalcInst(); saveDraft(); });
+    });
+    $('instRows').querySelectorAll('button[data-inst=how]').forEach(function(b){
+      b.onclick = function(){ state.contract.inst[Number(b.dataset.i)].how = b.dataset.v; $('instRows').querySelectorAll('button[data-inst=how][data-i="' + b.dataset.i + '"]').forEach(function(o){ o.classList.toggle('on', o === b); }); saveDraft(); };
+    });
+    recalcInst();
+  }
+  function recalcInst(){
+    var c = state.contract; if(!c || c.payMethod !== '分割' || !Array.isArray(c.inst) || !c.inst.length) return;
+    var n = c.inst.length, t = calcTotal($('fee').value, $('buy').value), sum = 0;
+    for(var i = 0; i < n - 1; i++) sum += Math.floor(Number(c.inst[i].amount)) || 0;
+    var last = t - sum; c.inst[n-1].amount = String(last);
+    var el = $('instRows').querySelector('input[data-inst=amount][data-i="' + (n-1) + '"]'); if(el) el.value = last;
+    $('instSum').style.color = last > 0 ? '' : 'var(--red)';
+    $('instSum').textContent = last > 0 ? '合計お支払い額 ' + yen(t) + ' 円を ' + n + ' 回に分けています（最終回 ' + yen(last) + ' 円）。' : '最終回が ' + yen(last) + ' 円になっています。各回の金額を見直してください。';
+  }
+  $('instCount').addEventListener('change', function(){ state.contract.instCount = Number($('instCount').value); renderInst(); saveDraft(); });
+  $('btnInstEqual').onclick = function(){
+    var c = state.contract; ensureInst(); var n = c.inst.length, t = calcTotal($('fee').value, $('buy').value);
+    if(t <= 0){ alert('先に料金（合計お支払い額）を入れてください'); return; }
+    var q = Math.floor(t / n); if(q >= 1000) q = Math.floor(q / 1000) * 1000; // 千円単位にそろえ、端数は最終回へ
+    for(var i = 0; i < n - 1; i++) c.inst[i].amount = String(q);
+    renderInst(); saveDraft();
+  };
+  $('btnInstMonthly').onclick = function(){
+    var c = state.contract; ensureInst(); var p = parseYmd(c.inst[0].date);
+    if(!p){ alert('先に1回目の期日を入れてください'); return; }
+    for(var i = 1; i < c.inst.length; i++){
+      var y = p.y + Math.floor((p.m - 1 + i) / 12), m = (p.m - 1 + i) % 12 + 1, dmax = new Date(y, m, 0).getDate(), dd = Math.min(p.d, dmax);
+      c.inst[i].date = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + dd).slice(-2);
+    }
+    renderInst(); saveDraft();
+  };
+  TEXT_FIELDS.forEach(function(id){ $(id).addEventListener('input', function(){ readForm(); if(id==='fee'||id==='buy'||id==='totalIn') updateTotal(); saveDraft(); }); $(id).addEventListener('change', function(){ readForm(); saveDraft(); }); });
   $('btnPasteNo').onclick = function(){
     if(!navigator.clipboard || !navigator.clipboard.readText){ alert('この端末では自動貼り付けができません。契約番号の欄を長押しして「ペースト」してください。'); return; }
     navigator.clipboard.readText().then(function(t){
@@ -842,7 +893,7 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
     '<table><tr><td>甲 ご住所</td><td>《甲住所》</td></tr><tr><td>甲 お名前</td><td>《甲氏名》</td></tr><tr><td>乙 担当者</td><td>《乙担当者》</td></tr></table>' +
     '<p>《チェック:遺品整理》遺品整理　《チェック:家財整理》家財整理　《チェック:ゴミ屋敷清掃》ゴミ屋敷清掃　《チェック:その他》その他（《その他内容》）</p><p>作業の範囲：《作業範囲》</p>' +
     '<table><tr><td>作業費</td><td>《作業費》 円</td></tr><tr><td>買取額</td><td>− 《買取額》 円</td></tr><tr><td><b>合計</b></td><td><b>《合計》 円</b></td></tr></table>' +
-    '<p>《チェック:支払現金》現金　《チェック:支払振込》銀行振込（《振込期限日数》日以内）　《チェック:支払2回》2回払い：1回目《分割1回目金額》円を《分割1回目日》までに《分割1回目方法》、残金《分割残金》円を《分割残金日》までに《分割残金方法》</p>' +
+    '<p>《チェック:支払現金》現金　《チェック:支払振込》銀行振込（《振込期限日数》日以内）　《チェック:支払分割》分割払い（《分割回数》回）　各回のお支払い：《分割明細》</p>' +
     '<p>' + new Array(30).join('この契約に定めのないことや、解釈に迷うことがあるときは、甲乙が誠意をもって話し合って決めます。') + '</p>' +
     '<table><tr><td style="border:2px solid #cc0000;color:#cc0000"><b>クーリングオフのお知らせ</b><br>この契約が特定商取引法の訪問販売にあたる場合、8日以内であれば無条件で契約を解除できます。</td></tr></table>' +
     '<p>《チェック:受取LINE》LINE　《チェック:受取メール》電子メール（《承諾メール》）　《チェック:受取紙》紙</p>' +

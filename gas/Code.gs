@@ -394,7 +394,8 @@ function fmtMs_(ms) { return Utilities.formatDate(new Date(ms), TZ, 'yyyy-MM-dd 
 
 function payLabel_(d) {
   if (d.payMethod === '振込') return '振込(' + d.payDays + '日)';
-  if (d.payMethod === '2回') return '2回払い(1回目 ' + yen(d.payFirstAmount) + '円 ' + d.payFirstDate + ' ' + d.payFirstHow + '／残金 ' + d.payRestDate + ' ' + d.payRestHow + ')';
+  var ins = installments(d);
+  if (ins.length) return '分割' + ins.length + '回(' + ins.map(function (x, i) { return (i + 1) + '回目 ' + yen(x.amount) + '円 ' + x.date + ' ' + x.how; }).join('／') + ')';
   return String(d.payMethod);
 }
 
@@ -560,7 +561,7 @@ function testSamplePdf() {
     custAddress: '長野県長野市○○町1-2-3', custName: 'テスト 太郎', custTel: '090-0000-0000', custEmail: 'test@example.com',
     staff: STAFF_LIST[0], works: ['遺品整理', 'その他'], worksOther: '仏壇のご供養', scope: '2階の全部屋。写真と手紙は残す',
     place: '長野県長野市○○町1-2-3', dateFrom: '2026-11-10', dateTo: '2026-11-11', attend: 'あり', keyKeep: 'あり', keyReturn: '2026-11-12',
-    fee: 250000, buy: 30000, payMethod: '振込', payDays: 7, searchItems: '通帳・印鑑・権利書', deliver: 'メール' };
+    fee: 250000, buy: 30000, payMethod: '分割', payDays: '', inst: [{ amount: 20000, date: '2026-12-20', how: '現金' }, { amount: 100000, date: '2027-01-20', how: '振込' }, { amount: 100000, date: '2027-02-20', how: '振込' }], searchItems: '通帳・印鑑・権利書', deliver: 'メール' };
   var sig = Utilities.newBlob(Utilities.base64Decode(SAMPLE_SIG_PNG_BASE64), 'image/png', 'sig.png');
   var map = buildReplaceMap(d, d.contractDate, Utilities.formatDate(new Date(), TZ, 'HH:mm'));
   var cfg = DriveApp.getFolderById(mustProp_('CONFIG_FOLDER_ID'));
