@@ -178,6 +178,9 @@
       <label class="f">探してほしい品物 <small>（任意）</small></label>
       <textarea id="searchItems" placeholder="例：通帳・印鑑・権利書・写真"></textarea>
 
+      <label class="f">備考 <small>（任意。契約書の「備考（特記事項）」に載ります）</small></label>
+      <textarea id="remarks" placeholder="例：駐車場は敷地内を使用／仏壇は前日までにお寺へ"></textarea>
+
       <div id="formErr" class="err" hidden></div>
       <button class="btn" id="btnToConfirm">お客様に内容を確認してもらう</button>
       <button class="btn sec" id="btnFormBack">ホームへ戻る（入力は保存されます）</button>
@@ -304,7 +307,7 @@
 </div>
 <div class="overlay" id="overlay">処理中…</div>
 
-<script src="./logic.js?v=20261214a"></script>
+<script src="./logic.js?v=20261214b"></script>
 <script>
 // ===== 設定（初回セットアップで入れる）=====
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxFGP1CRqhAH9dbwpJjSkbHbq2tyTECBc9Y_Q15oalNBm8Q63W_GEGFuqaiDOcPCsFW/exec';          // GASのウェブアプリURL
@@ -465,11 +468,11 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
   function clearDraft(){ clearTimeout(saveTimer); lastSaved = ''; try{ localStorage.removeItem('ec_draft'); }catch(_){} }
   function emptyContract(no, date){
     return { contractNo:no, contractDate:date, custAddress:'', custName:'', custTel:'', custEmail:'', staff: state.staffList[0] || '',
-      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', inst:[], instCount:2, custSelf:false, totalIn:'', calcMode:'fee', searchItems:'', deliver:'' };
+      works:[], worksOther:'', scope:'', place:'', dateFrom:'', dateTo:'', attend:'', keyKeep:'', keyReturn:'', fee:'', buy:'0', payMethod:'', payDays:'7', inst:[], instCount:2, custSelf:false, totalIn:'', calcMode:'fee', searchItems:'', remarks:'', deliver:'' };
   }
 
   // ---- 入力画面 ----
-  var TEXT_FIELDS = ['contractNo','contractDate','custAddress','custName','custTel','custEmail','staff','worksOther','scope','place','dateFrom','dateTo','keyReturn','fee','buy','totalIn','payDays','searchItems'];
+  var TEXT_FIELDS = ['contractNo','contractDate','custAddress','custName','custTel','custEmail','staff','worksOther','scope','place','dateFrom','dateTo','keyReturn','fee','buy','totalIn','payDays','searchItems','remarks'];
   function buildStatic(){
     $('staff').innerHTML = ''; $('qStaff').innerHTML = '<option value="">すべて</option>';
     state.staffList.forEach(function(n){ var o=document.createElement('option'); o.value=n; o.textContent=n; $('staff').appendChild(o); var o2=o.cloneNode(true); $('qStaff').appendChild(o2); });
@@ -896,6 +899,7 @@ var MOCK = /[?&]mock=1/.test(location.search);                              // �
     '<p>《チェック:支払現金》現金　《チェック:支払振込》銀行振込（《振込期限日数》日以内）　《チェック:支払分割》分割払い（《分割回数》回）　各回のお支払い：《分割明細》</p>' +
     '<p>' + new Array(30).join('この契約に定めのないことや、解釈に迷うことがあるときは、甲乙が誠意をもって話し合って決めます。') + '</p>' +
     '<table><tr><td style="border:2px solid #cc0000;color:#cc0000"><b>クーリングオフのお知らせ</b><br>この契約が特定商取引法の訪問販売にあたる場合、8日以内であれば無条件で契約を解除できます。</td></tr></table>' +
+    '<p><b>備考（特記事項）</b><br>《備考》</p>' +
     '<p>《チェック:受取LINE》LINE　《チェック:受取メール》電子メール（《承諾メール》）　《チェック:受取紙》紙</p>' +
     '<table><tr><td>甲</td><td>《署名_甲》</td><td>《甲署名日》</td></tr><tr><td>乙</td><td>《署名_乙》</td><td>《乙署名日》</td></tr></table>';
 

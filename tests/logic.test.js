@@ -147,6 +147,12 @@ test('old 2回払い data is read as 分割 2回', () => {
   L.PLACEHOLDERS.forEach(k => assert.ok(k in m, 'missing ' + k));
   assert.ok(L.validateContract(Object.assign({}, d, { payRestDate: '2026-11-16' })).some(x => x.includes('後の日')));
 });
+test('remarks (備考)', () => {
+  assert.strictEqual(L.buildReplaceMap(base(), '2026-12-14', '10:00')['《備考》'], 'なし');
+  const d = Object.assign(base(), { remarks: ' 駐車場は隣の空き地を使用。\n仏壇は12/20に寺へ ' });
+  assert.strictEqual(L.buildReplaceMap(d, '2026-12-14', '10:00')['《備考》'], '駐車場は隣の空き地を使用。\n仏壇は12/20に寺へ');
+  assert.deepStrictEqual(L.validateContract(d), []);
+});
 test('replace map sanitizes', () => {
   const d = base(); d.scope = 'a$b'; d.keyKeep = 'なし'; d.keyReturn = '2026-11-07'; d.payMethod = '現金';
   const m = L.buildReplaceMap(d, '2026-11-01', '09:00');
