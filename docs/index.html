@@ -163,8 +163,10 @@
       <div class="hint" id="totalWarn" hidden style="color:var(--red)">合計がマイナスです。金額を確認してください。</div>
 
       <label class="f">お支払い方法<span class="req">必須</span></label>
-      <div class="chips" data-group="payMethod"><button class="chip" data-v="現金">現金</button><button class="chip" data-v="振込">銀行振込</button><button class="chip" data-v="分割">分割払い（2〜10回）</button></div>
+      <div class="chips" data-group="payMethod"><button class="chip" data-v="現金">現金</button><button class="chip" data-v="振込">銀行振込</button></div>
+      <button id="btnPaySpecial" style="display:block;background:none;color:var(--sub);font-size:14px;padding:12px 0 4px;text-align:left">☐ 支払い条件を個別に設定する</button>
       <div id="splitWrap" hidden>
+        <h3 style="margin-top:6px">分割払い（2〜10回）<small style="font-weight:400;color:var(--sub)">　この契約書にだけ載ります</small></h3>
         <div class="row" style="align-items:flex-end">
           <div><label class="f">回数</label><select id="instCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></div>
           <div><button class="btn sec" id="btnInstEqual" style="min-height:52px;font-size:16px;margin-top:0">残りを均等に割り直す</button></div>
@@ -308,13 +310,13 @@
 </div>
 <div class="overlay" id="overlay">処理中…</div>
 
-<script src="./logic.js?v=20261214-2159"></script>
+<script src="./logic.js?v=20261229-1959"></script>
 <script>
 // ===== 設定（初回セットアップで入れる）=====
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbxFGP1CRqhAH9dbwpJjSkbHbq2tyTECBc9Y_Q15oalNBm8Q63W_GEGFuqaiDOcPCsFW/exec';          // GASのウェブアプリURL
 var OAUTH_CLIENT_ID = '1018313183986-0govtqeenqmlgcbb17sg2jrd3kfhvuhf.apps.googleusercontent.com';                // Google Cloud のクライアントID
 var MOCK = /[?&]mock=1/.test(location.search);                              // 練習モード（GASを呼ばない）
-var APP_VER = '20261214-2159';
+var APP_VER = '20261229-1959';
 // 古い画面が端末に残る対策：公開中の版（version.json）と違えば、自動で新しい画面を読み込み直す
 (function(){
   function canReload(){ var h = document.getElementById('s-home'), l = document.getElementById('s-login'); return !h || !h.hidden || (l && !l.hidden); } // 入力中・署名中は読み込み直さない
@@ -547,6 +549,7 @@ var APP_VER = '20261214-2159';
     });
     $('keyReturnWrap').hidden = c.keyKeep !== 'あり';
     $('splitWrap').hidden = c.payMethod !== '分割'; if(c.payMethod === '分割') renderInst();
+    $('btnPaySpecial').textContent = (c.payMethod === '分割' ? '☑' : '☐') + ' 支払い条件を個別に設定する';
     $('payDaysWrap').hidden = c.payMethod !== '振込';
     $('deliverEmailWrap').hidden = c.deliver !== 'メール';
     updateTotal();
@@ -680,6 +683,8 @@ var APP_VER = '20261214-2159';
   }
   $('btnLookup').onclick = function(){ readForm(); lookupCase('', true); };
   $('contractNo').addEventListener('change', function(){ var no = normalizeCaseNo($('contractNo').value); if(CASE_NO_RE.test(no) && !state.contract.custName && !state.contract.custTel) lookupCase(no, false); });
+  // 分割払いは普段は見せない。ここを押した契約だけ、分割の入力欄と契約書の分割条項が出る
+  $('btnPaySpecial').onclick = function(){ var c = state.contract; c.payMethod = c.payMethod === '分割' ? '' : '分割'; renderChips(); saveDraft(); };
   $('btnCustSelf').onclick = function(){ state.contract.custSelf = !state.contract.custSelf; renderChips(); saveDraft(); };
   $('btnSamePlace').onclick = function(){ $('place').value = $('custAddress').value; readForm(); saveDraft(); };
   $('btnFormBack').onclick = function(){ readForm(); saveLocal(); busy(true, '保存しています…'); flushServerSave().then(function(){ busy(false); goHome(); }); };
@@ -931,7 +936,7 @@ var APP_VER = '20261214-2159';
     '<table><tr><td>甲 ご住所</td><td>《甲住所》</td></tr><tr><td>甲 お名前</td><td>《甲氏名》</td></tr><tr><td>乙 担当者</td><td>《乙担当者》</td></tr></table>' +
     '<p>《チェック:遺品整理》遺品整理　《チェック:家財整理》家財整理　《チェック:ゴミ屋敷清掃》ゴミ屋敷清掃　《チェック:その他》その他（《その他内容》）</p><p>作業の範囲：《作業範囲》</p>' +
     '<table><tr><td>作業費</td><td>《作業費》 円</td></tr><tr><td>買取額</td><td>− 《買取額》 円</td></tr><tr><td><b>合計</b></td><td><b>《合計》 円</b></td></tr></table>' +
-    '<p>《チェック:支払現金》現金　《チェック:支払振込》銀行振込（《振込期限日数》日以内）　《チェック:支払分割》分割払い（《分割回数》回）　各回のお支払い：《分割明細》</p>' +
+    '<p>《チェック:支払現金》現金　《チェック:支払振込》銀行振込（《振込期限日数》日以内）《分割条項》</p><p>2　《支払注記》</p>' +
     '<p>' + new Array(30).join('この契約に定めのないことや、解釈に迷うことがあるときは、甲乙が誠意をもって話し合って決めます。') + '</p>' +
     '<table><tr><td style="border:2px solid #cc0000;color:#cc0000"><b>クーリングオフのお知らせ</b><br>この契約が特定商取引法の訪問販売にあたる場合、8日以内であれば無条件で契約を解除できます。</td></tr></table>' +
     '<p><b>備考（特記事項）</b><br>《備考》</p>' +

@@ -20,10 +20,10 @@ var PLACEHOLDERS = [
   '《甲住所》', '《甲氏名》', '《甲電話》', '《甲メール》', '《乙電話》', '《乙担当者》',
   '《その他内容》', '《作業範囲》', '《作業場所》', '《作業開始日》', '《作業終了日》', '《鍵返却日》',
   '《作業費》', '《買取額》', '《合計》', '《振込期限日数》',
-  '《分割回数》', '《分割明細》', '《探してほしい品物》', '《備考》', '《承諾メール》',
+  '《分割条項》', '《支払注記》', '《探してほしい品物》', '《備考》', '《承諾メール》',
   '《甲署名日》', '《乙署名日》',
   '《チェック:立会あり》', '《チェック:立会なし》', '《チェック:鍵あり》', '《チェック:鍵なし》',
-  '《チェック:支払現金》', '《チェック:支払振込》', '《チェック:支払分割》',
+  '《チェック:支払現金》', '《チェック:支払振込》',
   '《チェック:受取LINE》', '《チェック:受取メール》', '《チェック:受取紙》'
 ].concat(WORK_KEYS.map(function (k) { return '《チェック:' + k + '》'; }));
 
@@ -197,11 +197,13 @@ function buildReplaceMap(d, signedYmd, signedHm) {
     '《買取額》': yen(d.buy),
     '《合計》': yen(calcTotal(d.fee, d.buy)),
     '《振込期限日数》': d.payMethod === '振込' ? clean(d.payDays) : '—',
-    '《分割回数》': ins.length ? String(ins.length) : '—',
-    '《分割明細》': ins.length ? '\n' + ins.map(function (x, i) {
+    // 分割払いの条項は、分割を選んだ契約にだけ載せる（一括の契約書には「分割」の文字を一切出さない）
+    '《分割条項》': ins.length ? '\n☑分割払い（' + ins.length + '回・分割手数料なし）　各回のお支払い：\n' + ins.map(function (x, i) {
       return '　' + (i + 1) + '回目　' + yen(x.amount) + '円　' + wareki(x.date) + 'まで　' + (x.how === '振込' ? '銀行振込（振込手数料は甲の負担）' : '現金') +
         (i === ins.length - 1 && (Math.floor(Number(d.buy)) || 0) > 0 ? '　※買取額 ' + yen(d.buy) + '円を差し引いた金額' : '');
-    }).join('\n') : '—',
+    }).join('\n') : '',
+    '《支払注記》': ins.length ? '上記の分割払いに分割手数料・利息はかかりません。クレジットカード払いはお受けしていません。クーリングオフの場合、お支払い済みの金額は全額お返しします。'
+      : 'お支払いは一括でお願いします。クレジットカード払いはお受けしていません。',
     '《探してほしい品物》': or(d.searchItems),
     '《備考》': String(d.remarks == null ? '' : d.remarks).trim() ? clean(d.remarks).slice(0, 1000) : 'なし',
     '《承諾メール》': d.deliver === 'メール' ? clean(d.custEmail) : '—',
@@ -212,7 +214,7 @@ function buildReplaceMap(d, signedYmd, signedHm) {
     '《チェック:鍵あり》': check(d.keyKeep === 'あり'),
     '《チェック:鍵なし》': check(d.keyKeep === 'なし')
   };
-  Object.keys(PAY_KEYS).forEach(function (k) { m['《チェック:' + PAY_KEYS[k] + '》'] = check(payKind(d) === k); });
+  ['現金', '振込'].forEach(function (k) { m['《チェック:' + PAY_KEYS[k] + '》'] = check(payKind(d) === k); }); // 分割のチェック欄は《分割条項》の中にだけ出す
   Object.keys(DELIVER_KEYS).forEach(function (k) { m['《チェック:' + DELIVER_KEYS[k] + '》'] = check(d.deliver === k); });
   WORK_KEYS.forEach(function (k) { m['《チェック:' + k + '》'] = check(works.indexOf(k) >= 0); });
   return m;

@@ -117,10 +117,9 @@ test('installments (2〜10回)', () => {
   const d = Object.assign(base(), { payMethod: '分割', inst: inst3, payDays: '' });
   assert.deepStrictEqual(L.validateContract(d), []);
   const m = L.buildReplaceMap(d, '2026-12-14', '10:00');
-  assert.strictEqual(m['《チェック:支払分割》'], '☑');
+  assert.ok(m['《分割条項》'].includes('☑分割払い'));
   assert.strictEqual(m['《チェック:支払現金》'], '☐');
-  assert.strictEqual(m['《分割回数》'], '3');
-  assert.strictEqual(m['《分割明細》'], '\n　1回目　20,000円　令和8年12月16日まで　現金\n　2回目　100,000円　令和9年1月16日まで　銀行振込（振込手数料は甲の負担）\n　3回目　100,000円　令和9年2月16日まで　銀行振込（振込手数料は甲の負担）　※買取額 30,000円を差し引いた金額');
+  assert.strictEqual(m['《分割条項》'], '\n☑分割払い（3回・分割手数料なし）　各回のお支払い：\n　1回目　20,000円　令和8年12月16日まで　現金\n　2回目　100,000円　令和9年1月16日まで　銀行振込（振込手数料は甲の負担）\n　3回目　100,000円　令和9年2月16日まで　銀行振込（振込手数料は甲の負担）　※買取額 30,000円を差し引いた金額');
   assert.strictEqual(m['《振込期限日数》'], '—');
   const mod = (i, patch) => Object.assign({}, d, { inst: inst3.map((x, j) => j === i ? Object.assign({}, x, patch) : x) });
   assert.ok(L.validateContract(mod(1, { amount: 90000 })).some(x => x.includes('合っていません')));
@@ -133,9 +132,14 @@ test('installments (2〜10回)', () => {
   assert.ok(L.validateContract(Object.assign({}, d, { inst: eleven })).some(x => x.includes('2〜10回')));
   const ten = Array.from({ length: 10 }, (_, i) => ({ amount: 22000, date: '2027-' + String(i + 1).padStart(2, '0') + '-10', how: '現金' }));
   assert.deepStrictEqual(L.validateContract(Object.assign({}, d, { inst: ten })), []);
-  assert.strictEqual(L.buildReplaceMap(Object.assign({}, d, { inst: ten }), '2026-12-14', '10:00')['《分割回数》'], '10');
+  assert.strictEqual(L.buildReplaceMap(Object.assign({}, d, { inst: ten }), '2026-12-14', '10:00')['《分割条項》'].includes('分割払い（10回・'), true);
   const one = L.buildReplaceMap(base(), '2026-12-14', '10:00');
-  assert.strictEqual(one['《分割回数》'], '—'); assert.strictEqual(one['《分割明細》'], '—'); assert.strictEqual(one['《チェック:支払分割》'], '☐');
+  // 一括の契約書には「分割」の文字がどこにも出ない
+  assert.strictEqual(one['《分割条項》'], '');
+  assert.strictEqual(one['《支払注記》'], 'お支払いは一括でお願いします。クレジットカード払いはお受けしていません。');
+  Object.keys(one).forEach(k => assert.ok(!String(one[k]).includes('分割'), k + ' に「分割」が出ている'));
+  assert.ok(!Object.keys(one).some(k => k.includes('支払分割')));
+  assert.ok(m['《支払注記》'].includes('分割手数料・利息はかかりません'));
 });
 test('splitInstallments: 1回目は任意、残りを均等、買取額は最終回から引く', () => {
   // 作業費28万・買取5万・3回・1回目3万 → 残り25万を2回で12.5万ずつ、最終回は買取5万を引いて7.5万
@@ -159,19 +163,19 @@ test('last installment line notes the 買取額 deduction only when 買取額 > 
   const inst = [{ amount: 30000, date: '2026-12-20', how: '現金' }, { amount: 125000, date: '2027-01-20', how: '現金' }, { amount: 75000, date: '2027-02-20', how: '現金' }];
   const d = Object.assign(base(), { fee: 280000, buy: 50000, payMethod: '分割', inst });
   assert.deepStrictEqual(L.validateContract(d), []);
-  const lines = L.buildReplaceMap(d, '2026-12-14', '10:00')['《分割明細》'].split('\n').filter(Boolean);
+  const lines = L.buildReplaceMap(d, '2026-12-14', '10:00')['《分割条項》'].split('\n').filter(x => x.includes('回目'));
   assert.ok(lines[2].endsWith('現金　※買取額 50,000円を差し引いた金額'));
   assert.ok(!lines[0].includes('買取額') && !lines[1].includes('買取額'));
   const d0 = Object.assign(base(), { fee: 230000, buy: 0, payMethod: '分割', inst });
-  assert.ok(!L.buildReplaceMap(d0, '2026-12-14', '10:00')['《分割明細》'].includes('買取額'));
+  assert.ok(!L.buildReplaceMap(d0, '2026-12-14', '10:00')['《分割条項》'].includes('買取額'));
 });
 test('old 2回払い data is read as 分割 2回', () => {
   const d = Object.assign(base(), { payMethod: '2回', payFirstAmount: 10000, payFirstDate: '2026-11-16', payFirstHow: '現金', payRestDate: '2026-12-10', payRestHow: '振込', payDays: '' });
   assert.deepStrictEqual(L.validateContract(d), []);
   const m = L.buildReplaceMap(d, '2026-11-14', '10:00');
-  assert.strictEqual(m['《チェック:支払分割》'], '☑');
-  assert.strictEqual(m['《分割回数》'], '2');
-  assert.ok(m['《分割明細》'].includes('1回目　10,000円　令和8年11月16日まで　現金') && m['《分割明細》'].includes('2回目　210,000円　令和8年12月10日まで　銀行振込'));
+  assert.ok(m['《分割条項》'].includes('☑分割払い'));
+  assert.ok(m['《分割条項》'].includes('分割払い（2回・'));
+  assert.ok(m['《分割条項》'].includes('1回目　10,000円　令和8年11月16日まで　現金') && m['《分割条項》'].includes('2回目　210,000円　令和8年12月10日まで　銀行振込'));
   L.PLACEHOLDERS.forEach(k => assert.ok(k in m, 'missing ' + k));
   assert.ok(L.validateContract(Object.assign({}, d, { payRestDate: '2026-11-16' })).some(x => x.includes('後の日')));
 });
